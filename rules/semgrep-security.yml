@@ -1,0 +1,126 @@
+## Local, offline, deterministic security ruleset for the pre-commit hook.
+## No registry fetch (network-independent, fast, stable). High-confidence
+## patterns only — favour low false-positive rate over exhaustiveness; the
+## registry packs / `security-review` skill cover the long tail.
+## Run: semgrep scan --config <this file> <files>
+rules:
+  # ---------- Injection ----------
+  - id: js-sql-string-concat
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      SQL query built by string concatenation. Use a parameterized query
+      (placeholders + bound values) or an ORM. Concatenating input enables
+      SQL injection.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query("..." + ...)
+          - pattern: $DB.query(`...${...}...`)
+          - pattern: $DB.execute("..." + ...)
+          - pattern: $DB.raw("..." + ...)
+
+  - id: js-eval-or-function-constructor
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      eval()/new Function() executes arbitrary code. Remove it; if you must
+      parse data use JSON.parse or a safe parser.
+    patterns:
+      - pattern-not: eval("...")
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+
+  - id: js-child-process-concat
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Shell command built by concatenation. Use execFile/spawn with an args
+      array (no shell), never interpolate input into a command string.
+    patterns:
+      - pattern-either:
+          - pattern: $CP.exec("..." + ...)
+          - pattern: $CP.exec(`...${...}...`)
+          - pattern: $CP.execSync("..." + ...)
+          - pattern: $CP.execSync(`...${...}...`)
+
+  - id: py-sql-string-format
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL query built with f-string/format/%/concat. Pass parameters to
+      execute() (e.g. cur.execute("... WHERE x = %s", (val,))) — never format
+      input into the query string.
+    patterns:
+      - pattern-either:
+          - pattern: $CUR.execute(f"...", ...)
+          - pattern: $CUR.execute("..." % ...)
+          - pattern: $CUR.execute("...".format(...), ...)
+          - pattern: $CUR.execute("..." + ...)
+
+  - id: py-shell-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Shell execution with a dynamic command / shell=True. Use subprocess with
+      an args list and shell=False; never interpolate input into a shell string.
+    patterns:
+      - pattern-either:
+          - pattern: os.system(...)
+          - pattern: subprocess.$F(..., shell=True, ...)
+
+  - id: py-dangerous-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: eval()/exec() runs arbitrary code. Use ast.literal_eval or refactor.
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+
+  - id: py-insecure-deserialization
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Unsafe deserialization. pickle.loads / yaml.load(without SafeLoader)
+      execute arbitrary code on untrusted input. Use json, or yaml.safe_load.
+    patterns:
+      - pattern-either:
+          - pattern: pickle.loads(...)
+          - pattern: pickle.load(...)
+          - pattern: yaml.load($X)
+
+  # ---------- Weak crypto (esp. for passwords) ----------
+  - id: js-weak-hash
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      MD5/SHA1 are broken for security use. For passwords use bcrypt/scrypt/argon2;
+      for integrity use SHA-256+.
+    patterns:
+      - pattern-either:
+          - pattern: crypto.createHash("md5")
+          - pattern: crypto.createHash("sha1")
+
+  - id: py-weak-hash
+    languages: [python]
+    severity: ERROR
+    message: >-
+      MD5/SHA1 are broken for security use. For passwords use argon2/bcrypt/scrypt;
+      for integrity use hashlib.sha256+.
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+
+  # ---------- Transport / cookies ----------
+  - id: js-tls-verify-disabled
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      TLS certificate verification disabled (rejectUnauthorized:false /
+      NODE_TLS_REJECT_UNAUTHORIZED=0). Enables MITM. Remove it.
+    patterns:
+      - pattern-either:
+          - pattern: rejectUnauthorized = false
+          - pattern: 'rejectUnauthorized: false'

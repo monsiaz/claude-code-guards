@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 '/path/to/claude-code-guards/guards/pre_tool_guard.py'",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
